@@ -1,6 +1,6 @@
+"""Wikipedia evidence retrieval using article extracts."""
+
 import json
-import re
-from html import unescape
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -10,7 +10,7 @@ from src.state import Evidence
 def search_wikipedia(
     query: str, limit: int = 5
 ) -> list[Evidence]:
-    """Retrieve research evidence from Wikipedia."""
+    """Retrieve introductory article extracts from Wikipedia."""
 
     if not query.strip():
         raise ValueError("Search query cannot be empty.")
@@ -20,10 +20,16 @@ def search_wikipedia(
 
     params = urlencode({
         "action": "query",
-        "list": "search",
-        "srsearch": query,
-        "srlimit": limit,
+        "generator": "search",
+        "gsrsearch": query,
+        "gsrlimit": limit,
+        "gsrnamespace": 0,
+        "prop": "extracts",
+        "exintro": 1,
+        "explaintext": 1,
+        "exlimit": limit,
         "format": "json",
+        "formatversion": 2,
     })
 
     url = f"https://en.wikipedia.org/w/api.php?{params}"
@@ -32,7 +38,7 @@ def search_wikipedia(
         url,
         headers={
             "User-Agent": (
-                "AgenticResearchAssistant/0.1 "
+                "AgenticResearchAssistant/0.2 "
                 "(https://github.com/navyaarayala/"
                 "agentic-ai-research-assistant)"
             )
@@ -42,19 +48,32 @@ def search_wikipedia(
     with urlopen(request, timeout=15) as response:
         data = json.load(response)
 
+    if "error" in data:
+        raise RuntimeError(
+            data["error"].get("info", "Wikipedia API error.")
+        )
+
+    pages = data.get("query", {}).get("pages", [])
+
+    pages = sorted(
+        pages,
+        key=lambda page: page.get("index", 999),
+    )
+
     evidence = []
 
-    for result in data.get("query", {}).get("search", []):
-        content = unescape(
-            re.sub(r"<[^>]+>", "", result["snippet"])
-        )
+    for page in pages:
+        content = page.get("extract", "").strip()
+
+        if not content:
+            continue
 
         evidence.append(
             Evidence(
-                title=result["title"],
+                title=page["title"],
                 url=(
                     "https://en.wikipedia.org/"
-                    f"?curid={result['pageid']}"
+                    f"?curid={page['pageid']}"
                 ),
                 content=content,
             )
